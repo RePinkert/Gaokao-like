@@ -474,7 +474,10 @@
         "axiom",
         "unsafe",
         "implemented_by",
-        "extern"
+        "extern",
+        "sorryAx",
+        "decide",
+        "ofReduceBool"
       ],
       "prompt": "Prove De Morgan's Law constructively in Lean 4 without using sorry, admit, or custom axioms. Keep the exact theorem signature unchanged. Also answer the 2 quick verification checks below.",
       "starterCode": "theorem de_morgan_or (P Q : Prop) : ¬(P ∨ Q) → ¬P ∧ ¬Q :=\n  by\n    sorry\n",
@@ -499,7 +502,18 @@
       "kp": "kp-lean-output",
       "dimension": "output",
       "points": 20,
-      "explanation": "Introduce h : ¬(P ∨ Q), split the conjunction with constructor, and refute P and Q via Or.inl and Or.inr."
+      "explanation": "Introduce h : ¬(P ∨ Q), split the conjunction with constructor, and refute P and Q via Or.inl and Or.inr.",
+      "dependencies": [
+        {
+          "name": "de_morgan_or_constructive",
+          "statement": "(P Q : Prop) : ¬(P ∨ Q) → ¬P ∧ ¬Q"
+        }
+      ],
+      "allowedAxioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   }
 }

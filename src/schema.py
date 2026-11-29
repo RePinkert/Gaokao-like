@@ -1,10 +1,31 @@
 import json
+import re
 from pathlib import Path
 
 VALID_DOMAINS = {"natural-language", "programming", "mathematics", "hybrid"}
 VALID_DIMENSIONS = {"lexicon", "morphosyntax", "discourse", "output"}
 VALID_ERROR_OPS = {"add", "delete", "replace"}
 VALID_PART7_MODES = {"js-unit", "lean4", "nl-rules"}
+LEAN_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
+
+
+def _check_pattern(pattern, flags, where, errors):
+    if not isinstance(pattern, str) or not pattern:
+        errors.append(f"{where}.pattern must be a non-empty string")
+        return False
+    if flags not in (None, "", "i", "m", "s", "im", "is", "ms", "ims"):
+        errors.append(f"{where}.flags must be a subset of 'ims', got {flags!r}")
+        return False
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        errors.append(f"{where}.pattern is not a valid regular expression: {exc}")
+        return False
+    return True
+
+
+def _check_bool_free_number(value, positive=True):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and (value > 0 if positive else value >= 0)
 
 
 def _check_item_common(item, path, kp_ids, errors, seen_ids, seen_dims):
@@ -27,8 +48,8 @@ def _check_item_common(item, path, kp_ids, errors, seen_ids, seen_dims):
     else:
         seen_dims.add(dim)
     pts = item.get("points")
-    if not isinstance(pts, (int, float)) or pts <= 0:
-        errors.append(f"{path}: points must be > 0")
+    if not _check_bool_free_number(pts):
+        errors.append(f"{path}: points must be a number > 0")
     exp = item.get("explanation")
     if not isinstance(exp, str) or not exp.strip():
         errors.append(f"{path}: missing explanation")
@@ -49,7 +70,7 @@ def validate_exam_data(data):
         if meta.get("domain") not in VALID_DOMAINS:
             errors.append(f"meta.domain must be one of {sorted(VALID_DOMAINS)}")
         dur = meta.get("durationMinutes")
-        if not isinstance(dur, int) or dur <= 0:
+        if not isinstance(dur, int) or isinstance(dur, bool) or dur <= 0:
             errors.append("meta.durationMinutes must be a positive integer")
 
     kps = data.get("knowledgePoints")
@@ -271,13 +292,70 @@ def validate_exam_data(data):
             for fld in ("theoremName", "signature"):
                 if not isinstance(p7.get(fld), str) or not p7[fld].strip():
                     errors.append(f"part7.{fld} must be a non-empty string")
+            name = p7.get("theoremName")
+            if isinstance(name, str) and name and not LEAN_IDENT.match(name):
+                errors.append("part7.theoremName must be a root-namespace Lean identifier")
+            sig = p7.get("signature")
+            if isinstance(sig, str) and isinstance(name, str) and name:
+                if not sig.strip().startswith("theorem " + name):
+                    errors.append("part7.signature must start with `theorem " + name + "`")
+                if not sig.rstrip().endswith(":="):
+                    errors.append("part7.signature must end with `:=` so the type can be re-checked")
+            deps = p7.get("dependencies", [])
+            if not isinstance(deps, list):
+                errors.append("part7.dependencies must be a list")
+            else:
+                for idx, dep in enumerate(deps):
+                    dp = f"part7.dependencies[{idx}]"
+                    if not isinstance(dep, dict):
+                        errors.append(f"{dp} must be an object")
+                        continue
+                    dname = dep.get("name")
+                    if not isinstance(dname, str) or not LEAN_IDENT.match(dname):
+                        errors.append(f"{dp}.name must be a root-namespace Lean identifier")
+                    if not isinstance(dep.get("statement"), str) or not dep["statement"].strip():
+                        errors.append(f"{dp}.statement must be a non-empty string")
+            allowed = p7.get("allowedAxioms", [])
+            if not isinstance(allowed, list) or not all(isinstance(a, str) and a for a in allowed):
+                errors.append("part7.allowedAxioms must be a list of non-empty strings")
+            checks = p7.get("quickChecks", [])
+            if not isinstance(checks, list):
+                errors.append("part7.quickChecks must be a list")
         elif mode == "nl-rules":
             anchors = p7.get("requiredAnchors")
             if not isinstance(anchors, list) or len(anchors) < 2:
                 errors.append("part7.requiredAnchors must have at least 2 regex anchors")
+            else:
+                for idx, anchor in enumerate(anchors):
+                    ap = f"part7.requiredAnchors[{idx}]"
+                    if not isinstance(anchor, dict):
+                        errors.append(f"{ap} must be an object")
+                        continue
+                    if not isinstance(anchor.get("label"), str) or not anchor["label"].strip():
+                        errors.append(f"{ap}.label must be a non-empty string")
+                    _check_pattern(anchor.get("pattern"), anchor.get("flags"), ap, errors)
+            forbidden = p7.get("forbiddenPatterns", [])
+            if not isinstance(forbidden, list):
+                errors.append("part7.forbiddenPatterns must be a list")
+            else:
+                for idx, forb in enumerate(forbidden):
+                    fp = f"part7.forbiddenPatterns[{idx}]"
+                    if not isinstance(forb, dict):
+                        errors.append(f"{fp} must be an object")
+                        continue
+                    if not isinstance(forb.get("label"), str) or not forb["label"].strip():
+                        errors.append(f"{fp}.label must be a non-empty string")
+                    _check_pattern(forb.get("pattern"), forb.get("flags"), fp, errors)
             min_w = p7.get("minWords")
             max_w = p7.get("maxWords")
-            if not isinstance(min_w, int) or not isinstance(max_w, int) or min_w <= 0 or max_w < min_w:
+            if (
+                not isinstance(min_w, int)
+                or isinstance(min_w, bool)
+                or not isinstance(max_w, int)
+                or isinstance(max_w, bool)
+                or min_w <= 0
+                or max_w < min_w
+            ):
                 errors.append("part7.minWords and part7.maxWords must form a valid positive range")
 
     missing_dims = VALID_DIMENSIONS - seen_dims

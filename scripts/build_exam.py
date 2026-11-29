@@ -6,26 +6,28 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.builder import build_exam_html
+from src.workspace import WorkspaceError, list_exams, resolve_workspace
 
 
 def main(argv):
     args = argv[1:]
-    if not args:
-        exam_files = sorted((ROOT / "exams").glob("*.json"))
+    try:
+        if args:
+            out = build_exam_html(args[0], args[1] if len(args) > 1 else None)
+            print(f"Built {out}")
+            return 0
+        exam_files = list_exams()
         if not exam_files:
-            print("No exam JSON files found in exams/", file=sys.stderr)
+            root = resolve_workspace(True)
+            print(f"No exam JSON files found in {root / 'exams'}", file=sys.stderr)
             return 1
         for ef in exam_files:
-            out = ROOT / "artifacts" / (ef.stem + ".html")
-            build_exam_html(ef, out)
+            out = build_exam_html(ef)
             print(f"Built {out}")
         return 0
-
-    exam_path = Path(args[0])
-    out_path = Path(args[1]) if len(args) > 1 else ROOT / "artifacts" / (exam_path.stem + ".html")
-    build_exam_html(exam_path, out_path)
-    print(f"Built {out_path}")
-    return 0
+    except WorkspaceError as exc:
+        print(f"workspace error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

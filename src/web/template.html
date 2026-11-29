@@ -39,7 +39,8 @@
     <section class="section-card" id="sec-part7"></section>
   </main>
   <script>window.__EXAM_DATA__ = __EXAM_JSON__;</script>
-  <script>__GRADER_JS__</script>
+  <script type="text/plain" id="gaokao-grader-source">__GRADER_JS__</script>
+  <script>window.GaokaoGrader = (function () { var src = document.getElementById("gaokao-grader-source").textContent; var module = { exports: {} }; new Function("module", "exports", src)(module, module.exports); return module.exports; })();</script>
   <script>__UI_JS__</script>
 </body>
 </html>

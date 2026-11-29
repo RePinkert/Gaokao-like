@@ -1,7 +1,12 @@
 artifacts/
+.workspace/
+submissions/
+.gaokao-workspace.json
+.pytest_cache/
 __pycache__/
 *.pyc
 *.pyo
-.pytest_cache/
 .ruff_cache/
 node_modules/
+.tools/
+Gaokao-like.txt

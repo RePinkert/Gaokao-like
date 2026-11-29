@@ -3,10 +3,34 @@
   const grader = window.GaokaoGrader;
   let startedAt = Date.now();
   let timerHandle = null;
+  let frozenSeconds = null;
   let selectedLeftId = null;
   const part1Map = {};
   let externalPart7 = null;
+  let externalPart7Note = "";
   let lastReport = null;
+
+  function hashSeed(text) {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function shuffleFor(seedText, items) {
+    const out = items.slice();
+    let state = hashSeed(seedText) || 1;
+    for (let i = out.length - 1; i > 0; i -= 1) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      const j = state % (i + 1);
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -39,16 +63,34 @@
     return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
   }
 
+  function elapsedSeconds() {
+    if (frozenSeconds !== null) {
+      return frozenSeconds;
+    }
+    return Math.floor((Date.now() - startedAt) / 1000);
+  }
+
   function startTimer() {
     const badge = document.getElementById("timer-badge");
     if (timerHandle) {
       clearInterval(timerHandle);
     }
     startedAt = Date.now();
+    frozenSeconds = null;
     timerHandle = setInterval(function () {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      const elapsed = elapsedSeconds();
       badge.textContent = formatTime(elapsed) + " / " + examData.meta.durationMinutes + "m";
     }, 1000);
+  }
+
+  function stopTimer() {
+    if (timerHandle) {
+      clearInterval(timerHandle);
+      timerHandle = null;
+    }
+    frozenSeconds = elapsedSeconds();
+    const badge = document.getElementById("timer-badge");
+    badge.textContent = formatTime(frozenSeconds) + " / " + examData.meta.durationMinutes + "m (submitted)";
   }
 
   function renderPassageWithBlanks(text, codeLike) {
@@ -74,15 +116,35 @@
       }
     }
     rightOptions.sort((a, b) => a.rightId.localeCompare(b.rightId));
+    let part1OrderSeed = examData.meta.id + "|part1";
 
     const leftCol = el("div", { id: "p1-left" });
     const rightCol = el("div", { id: "p1-right" });
+    const feedbackSlots = {};
 
     function refreshCards() {
       leftCol.innerHTML = "";
       rightCol.innerHTML = "";
+      const rightOrder = shuffleFor(part1OrderSeed, rightOptions.map((o) => o.rightId));
+      const byId = {};
+      for (const opt of rightOptions) {
+        byId[opt.rightId] = opt;
+      }
       for (const pair of p1.pairs) {
         const assigned = part1Map[pair.id] || "";
+        const badge = el("span", {
+          className: "match-badge" + (assigned ? " assigned" : ""),
+          text: assigned || "?",
+        });
+        if (assigned) {
+          badge.style.cursor = "pointer";
+          badge.title = "Click to clear this match";
+          badge.addEventListener("click", function (evt) {
+            evt.stopPropagation();
+            delete part1Map[pair.id];
+            refreshCards();
+          });
+        }
         const card = el(
           "div",
           {
@@ -92,21 +154,18 @@
               refreshCards();
             },
           },
-          [
-            el("div", { text: pair.id + ". " + pair.left }),
-            el("span", {
-              className: "match-badge" + (assigned ? " assigned" : ""),
-              text: assigned || "?",
-            }),
-          ]
+          [el("div", { text: pair.id + ". " + pair.left }), badge]
         );
-        const fb = el("div", { className: "feedback", id: "fb-" + pair.id });
         leftCol.appendChild(card);
-        leftCol.appendChild(fb);
+        if (!feedbackSlots[pair.id]) {
+          feedbackSlots[pair.id] = el("div", { className: "feedback", id: "fb-" + pair.id });
+        }
+        leftCol.appendChild(feedbackSlots[pair.id]);
       }
 
       const usedRights = new Set(Object.values(part1Map));
-      for (const opt of rightOptions) {
+      for (const rightId of rightOrder) {
+        const opt = byId[rightId];
         const card = el(
           "div",
           {
@@ -269,11 +328,17 @@
   function renderPart6() {
     const sec = document.getElementById("sec-part6");
     const p6 = examData.parts.part6;
+    const strict = Boolean(p6.strictLine);
     const isCode = examData.meta.domain === "programming" || examData.meta.domain === "mathematics";
     sec.appendChild(
       el("div", { className: "section-header" }, [
         el("h2", { text: "Part VI: Error Correction" }),
-        el("span", { className: "section-subtitle", text: "Specify operation (add / delete / replace) and canonical fix" }),
+        el("span", {
+          className: "section-subtitle",
+          text: strict
+            ? "Strict mode: locate the faulty line yourself, then specify operation and canonical fix"
+            : "Specify operation (add / delete / replace) and canonical fix",
+        }),
       ])
     );
     const linesBox = el("div", { className: "passage-box" + (isCode ? " code-like" : "") });
@@ -297,10 +362,22 @@
         id: "p6-fix-" + item.id,
         placeholder: "Fix token (leave blank for delete)",
       });
+      const tools = [opSel, fixInp];
+      let stemText = item.id;
+      if (strict) {
+        const lineSel = el("select", { id: "p6-line-" + item.id });
+        lineSel.appendChild(el("option", { value: "", text: "-- line --" }));
+        for (const ln of p6.lines) {
+          lineSel.appendChild(el("option", { value: String(ln.line), text: "L" + ln.line }));
+        }
+        tools.unshift(lineSel);
+      } else {
+        stemText = item.id + " (Line " + item.line + ", target: " + item.target + ")";
+      }
       qCol.appendChild(
         el("div", { className: "question-block" }, [
-          el("div", { className: "question-stem", text: item.id + " (Line " + item.line + ", target: " + item.target + ")" }),
-          el("div", { className: "part7-tools" }, [opSel, fixInp]),
+          el("div", { className: "question-stem", text: stemText }),
+          el("div", { className: "part7-tools" }, tools),
           el("div", { className: "feedback", id: "fb-" + item.id }),
         ])
       );
@@ -329,15 +406,14 @@
           type: "button",
           text: "Run Unit Tests Now",
           onClick: function () {
-            const res = grader.gradeJsUnit(p7, editor.value);
-            renderPart7Live(res);
+            runPart7Now();
           },
         })
       );
     } else if (p7.mode === "nl-rules") {
       const counter = el("span", { className: "exam-meta", id: "p7-word-count", text: "Words: 0" });
       editor.addEventListener("input", function () {
-        const n = editor.value.trim() ? editor.value.trim().split(/\s+/).length : 0;
+        const n = grader.countWords(editor.value);
         counter.textContent = "Words: " + n + " (target " + p7.minWords + "-" + p7.maxWords + ")";
       });
       toolsRow.appendChild(
@@ -396,16 +472,43 @@
         type: "button",
         text: "Import CLI Result JSON",
         onClick: function () {
+          let report;
           try {
-            externalPart7 = JSON.parse(importBox.value);
-            alert("Imported CLI verification result: passed=" + Boolean(externalPart7.passed));
+            report = JSON.parse(importBox.value);
           } catch (err) {
-            alert("Invalid JSON: " + err.message);
+            externalPart7Note = "Invalid JSON: " + err.message;
+            importStatus.textContent = externalPart7Note;
+            return;
           }
+          if (report.mode !== "lean4" || report.theoremName !== p7.theoremName) {
+            externalPart7 = null;
+            externalPart7Note = "Report does not target theorem " + p7.theoremName + "; ignored.";
+            importStatus.textContent = externalPart7Note;
+            return;
+          }
+          externalPart7 = report;
+          externalPart7Code = editor.value;
+          const kernel = report.compilerRan === true;
+          externalPart7Note = kernel
+            ? "Imported kernel-verified report (compilerRan=true, passed=" + Boolean(report.passed) + ")."
+            : "Imported static-only report: it cannot score Part VII. Re-run without --static-only.";
+          importStatus.textContent = externalPart7Note;
+          document.getElementById("btn-submit").click();
         },
+      });
+      const importStatus = el("div", { className: "exam-meta", id: "p7-import-status", text: "No external CLI report imported." });
+      editor.addEventListener("input", function () {
+        if (!externalPart7) {
+          return;
+        }
+        externalPart7 = null;
+        externalPart7Code = null;
+        externalPart7Note = "Editor changed after import; the CLI report was discarded. Re-verify the new proof.";
+        importStatus.textContent = externalPart7Note;
       });
       sec.appendChild(importBox);
       toolsRow.appendChild(importBtn);
+      sec.appendChild(importStatus);
     }
 
     sec.appendChild(toolsRow);
@@ -413,16 +516,144 @@
     sec.appendChild(el("div", { id: "p7-live-detail" }));
   }
 
+  function workerSource() {
+    return [
+      "self.onmessage = function (event) {",
+      "  var data = event.data;",
+      "  try {",
+      "    var report = self.GaokaoGrader.gradeJsUnit(data.part7, data.src);",
+      "    self.postMessage({ done: true, report: report });",
+      "  } catch (err) {",
+      "    self.postMessage({ done: true, failure: String((err && err.message) || err) });",
+      "  }",
+      "};",
+    ].join("\n");
+  }
+
+  let graderSourceText = null;
+
+  function loadGraderSource() {
+    if (graderSourceText === null) {
+      const node = document.getElementById("gaokao-grader-source");
+      graderSourceText = node ? node.textContent : "";
+    }
+    return graderSourceText;
+  }
+
+  function runJsUnitInWorker(part7, src, done) {
+    let worker;
+    let timer;
+    let finished = false;
+    const finish = function (payload) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (worker) {
+        worker.terminate();
+      }
+      done(payload);
+    };
+    let url = null;
+    try {
+      const source = loadGraderSource() + "\n" + workerSource();
+      url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+      worker = new Worker(url);
+    } catch (err) {
+      finish({
+        timedOut: false,
+        cases: [],
+        details: ["Web Worker unavailable; refusing to run submitted code on the exam page: " + err.message],
+      });
+      return;
+    } finally {
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    }
+    timer = setTimeout(function () {
+      finish({
+        timedOut: true,
+        cases: [{ name: "execution", passed: false, error: "terminated after 2000 ms" }],
+        details: ["Submission exceeded 2000 ms in the sandbox and was terminated."],
+      });
+    }, 2000);
+    worker.onerror = function (evt) {
+      finish({ timedOut: false, cases: [], details: ["Sandbox error: " + (evt.message || "unknown")] });
+    };
+    worker.onmessage = function (event) {
+      const msg = event.data || {};
+      if (msg.failure) {
+        finish({ timedOut: false, cases: [], details: ["Sandbox failed: " + msg.failure] });
+        return;
+      }
+      finish(msg.report || { timedOut: false, cases: [], details: ["Sandbox returned no report."] });
+    };
+    worker.postMessage({
+      src: src,
+      part7: {
+        functionName: part7.functionName,
+        points: part7.points,
+        cases: part7.cases,
+      },
+    });
+  }
+
   function renderPart7Live(res) {
     const box = document.getElementById("p7-live-detail");
     box.innerHTML = "";
+    if (res.pending) {
+      const banner = el("div", { className: "pattern-box", text: "Pending kernel verification: " + (res.details || []).join(" ") });
+      box.appendChild(banner);
+    }
     const list = res.cases || res.checks || [];
     const ul = el("ul");
     for (const item of list) {
-      const label = (item.passed ? "[PASS] " : "[FAIL] ") + item.name + (item.detail ? " - " + item.detail : "");
-      ul.appendChild(el("li", { text: label }));
+      let detail = item.detail || "";
+      if (!detail && item.expected !== undefined) {
+        detail = "expected " + item.expected + ", got " + (item.error ? "error: " + item.error : item.actual);
+      }
+      const prefix = item.gate ? "[GATE] " : "";
+      ul.appendChild(el("li", { text: (item.passed ? "[PASS] " : "[FAIL] ") + prefix + item.name + (detail ? " - " + detail : "") }));
     }
     box.appendChild(ul);
+    if (res.details && res.details.length && !res.pending) {
+      const notes = el("div", { className: "exam-meta" });
+      for (const line of res.details) {
+        notes.appendChild(el("div", { text: line }));
+      }
+      box.appendChild(notes);
+    }
+  }
+
+  function runPart7Now() {
+    const p7 = examData.parts.part7;
+    const editor = document.getElementById("p7-editor");
+    if (p7.mode === "js-unit") {
+      runJsUnitInWorker(p7, editor.value, function (reported) {
+        renderPart7Live({
+          passed: Boolean(reported.passed),
+          pending: false,
+          timedOut: Boolean(reported.timedOut),
+          details: reported.details || [],
+          cases: reported.cases || [],
+        });
+      });
+      return;
+    }
+    if (p7.mode === "nl-rules") {
+      renderPart7Live(grader.gradeNlRules(p7, editor.value));
+      return;
+    }
+    renderPart7Live({
+      passed: false,
+      pending: true,
+      details: ["Lean 4 proofs are verified by the external CLI; download Part7.lean and run scripts/grade_part7.py."],
+      checks: [],
+    });
   }
 
   function collectAnswers() {
@@ -451,7 +682,9 @@
       answers.part5[q.id] = document.getElementById("p5-" + q.id).value;
     }
     for (const q of examData.parts.part6.items) {
+      const lineNode = document.getElementById("p6-line-" + q.id);
       answers.part6[q.id] = {
+        line: lineNode ? lineNode.value : q.line,
         op: document.getElementById("p6-op-" + q.id).value,
         fix: document.getElementById("p6-fix-" + q.id).value,
       };
@@ -610,12 +843,17 @@
     startTimer();
 
     document.getElementById("btn-submit").addEventListener("click", function () {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      if (frozenSeconds === null) {
+        stopTimer();
+      }
       const answers = collectAnswers();
       const report = grader.gradeExam(examData, answers, {
-        elapsedSeconds: elapsed,
+        elapsedSeconds: elapsedSeconds(),
         externalPart7: externalPart7,
       });
+      if (externalPart7Note) {
+        report.notes = [externalPart7Note];
+      }
       renderReport(report);
     });
 
