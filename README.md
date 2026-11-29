@@ -26,7 +26,7 @@
 ```powershell
 cd Gaokao-like
 python scripts/workspace.py init --adopt-samples
-$env:GAOKAO_WORKSPACE = "C:\Yet\Playground\Gaokao-like-workspace"
+$env:GAOKAO_WORKSPACE = "<workspace>"
 ```
 
 想放别处就加 `--path <dir>`；想从零写卷就去掉 `--adopt-samples`，得到空 `exams/`。建议把 `GAOKAO_WORKSPACE` 写进用户环境变量，之后在任何目录都能用。
@@ -98,7 +98,7 @@ Gaokao-like/
   artifacts/      仅供本仓库静态检查产生的临时文件（不进版本库）
 ```
 
-工作区（示例路径 `C:\Yet\Gaokao-like-workspace\`）：
+工作区目录结构（`<workspace>/`）：
 
 ```
 exams/        你的试卷 JSON（唯一存放位置，永不进入本仓库）
