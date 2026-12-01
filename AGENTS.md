@@ -13,7 +13,7 @@
 
 本项目特有：
 
-- **公共仓库不含试卷**：本仓库只有引擎、校验器、测试与 `samples/` 示例模板。任何真实试卷、考生提交、判分产物只能存在于仓库之外的私有工作区（`GAOKAO_WORKSPACE`，默认 `<仓库父目录>/Gaokao-like-workspace`）。`exams/`、`artifacts/`、`submissions/`、`.gaokao-workspace.json` 出现在 git 跟踪列表里就是违规，由 `python scripts/workspace.py leak-guard`（pre-commit 强制执行）拦截。
+- **公共仓库不含试卷**：本仓库只有引擎、校验器、测试与 `samples/` 示例模板。任何真实试卷、考生提交、判分产物只能存在于 `.workspace/`（整个目录被 `.gitignore` 挡掉；`GAOKAO_WORKSPACE` 可以指到仓库外的目录）。`.workspace/` 未进 `.gitignore`、或 `exams/`、`artifacts/`、`submissions/`、`.gaokao-workspace.json` 出现在 git 跟踪列表里就是违规，由 `python scripts/workspace.py leak-guard`（pre-commit 强制执行）拦截。
 - **单一读写入口**：代码只能通过 `src/workspace.py` 解析路径（`resolve_workspace` / `exams_dir` / `artifacts_dir` / `temp_dir`），不得自行拼 `Path(__file__).parents[2] / "exams"` 或写 `%TEMP%`。工作区内部同样如此，保证同一份代码在哪里都能跑。
 - **升级单向**：`workspace.py init` 只把源码镜像进工作区一次；之后是否同步由用户显式执行 `workspace.py refresh`。`refresh` 只覆盖 `MIRRORED` 列出的源码与文档，永不触碰 `exams/`、`artifacts/`、`submissions/`。
 - **零网络**：所有脚本与测试不得发起任何网络请求；试卷内容只留在本机。

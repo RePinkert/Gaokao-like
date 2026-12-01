@@ -72,13 +72,14 @@ def in_clean_room():
     return ACTIVE == PROJECT_ROOT
 
 
-def test_active_workspace_lives_outside_the_repository():
+def test_active_workspace_keeps_exams_out_of_tracked_paths():
     if in_clean_room():
         assert (PROJECT_ROOT / "exams").is_dir()
         return
-    assert not ACTIVE.is_relative_to(PROJECT_ROOT)
+    assert ACTIVE == PROJECT_ROOT / ".workspace" or not ACTIVE.is_relative_to(PROJECT_ROOT)
     for exam in workspace_exams():
         assert PROJECT_ROOT / "exams" not in exam.parents
+        assert exam.is_relative_to(ACTIVE)
 
 
 def test_every_workspace_exam_passes_schema():

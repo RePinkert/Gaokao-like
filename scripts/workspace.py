@@ -35,6 +35,18 @@ def tracked_files(repo):
     return [n for n in proc.stdout.decode("utf-8", "replace").split("\0") if n]
 
 
+def workspace_ignored(repo=ROOT):
+    root = Path(repo)
+    if not (root / ".workspace").exists():
+        return True
+    proc = subprocess.run(
+        ["git", "-C", str(root), "check-ignore", "-q", ".workspace"],
+        capture_output=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
 def leak_guard(repo=ROOT):
     files = tracked_files(repo)
     if files is None:
@@ -46,7 +58,12 @@ def leak_guard(repo=ROOT):
         for f in leaks:
             print("  " + f)
         print()
-        print("Run `git rm --cached <path>`, then keep that file inside the private workspace.")
+        print("Run `git rm --cached <path>`, then keep that file inside .workspace/.")
+        return 1
+    if not workspace_ignored(repo):
+        print("LEAK-GUARD FAILED: .workspace is not gitignored, so `git add -A` could publish the exams")
+        print()
+        print("Add `.workspace/` to .gitignore before creating the workspace.")
         return 1
     print(f"LEAK-GUARD OK: {len(files)} tracked file(s), 0 private exams")
     return 0
@@ -62,7 +79,7 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="workspace.py", description="Manage the private, isolated exam workspace.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_init = sub.add_parser("init", help="create a private workspace outside this repository")
+    p_init = sub.add_parser("init", help="create the private workspace at .workspace/ (gitignored)")
     p_init.add_argument(
         "--path",
         default=None,
@@ -76,7 +93,7 @@ def build_parser():
     sub.add_parser("layout", help="list the files the project mirrors into its workspace")
     p_refresh = sub.add_parser("refresh", help="sync updated source from this repo into the workspace")
     p_refresh.add_argument("--path", default=None)
-    p_guard = sub.add_parser("leak-guard", help="fail if private exam material is tracked by this repository")
+    p_guard = sub.add_parser("leak-guard", help="fail if the exams are tracked or .workspace is not gitignored")
     p_guard.add_argument("--repo", default=str(ROOT))
     return parser
 

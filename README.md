@@ -2,34 +2,33 @@
 
 将任意学习材料（自然语言、编程语言、数学/形式系统）按高考英语七大题型（听力替换为概念匹配/连线）构建为独立可运行的交互式网页试卷，配备零 LLM 的确定性自动判分（JS 单元测试、带防 `sorry`/签名校验的 Lean 4 验证器、自然语言规则引擎）与四维语言学诊断报告。
 
-本仓库是**上游源码**：只有引擎、校验器、示例题库模板与测试，**不含任何真实试卷**。你的试卷全部写入仓库之外的私有工作区（见下节）。
+本仓库是**上游源码**：只有引擎、校验器、示例题库模板与测试，**不含任何真实试卷**。你的试卷全部落在仓库内的 `.workspace/`（已 gitignore，见下节）。
 
 ## 隔离机制
 
-公共仓库与私有工作区之间是一道单向防火墙：
+私有工作区固定在仓库内的 `.workspace/`，靠 `.gitignore` 与 `leak-guard` 与版本库隔离：
 
-| | 仓库 `Gaokao-like/` | 私有工作区 `<workspace>/` |
+| | 仓库 `Gaokao-like/` | 工作区 `.workspace/` |
 | --- | --- | --- |
 | 内容 | `src/`、`scripts/`、`tests/`、`hooks/`、`samples/` | 镜像的同名源码 + `exams/`、`artifacts/`、`submissions/` |
-| 版本控制 | git，可公开推送 | 默认无 git；`artifacts/`、`submissions/` 已被工作区 `.gitignore` 挡掉 |
+| 版本控制 | git，可公开推送 | 整个目录被 `.gitignore` 挡掉，永不入库 |
 | 试卷 | 永不出现 | 唯一存放位置 |
 | 升级 | `git pull` | 不自动同步；显式 `refresh` 才覆盖源码，`exams/` 永不触碰 |
 
 - **升级不影响你的试卷**：上游 `git pull` 或重新分发源码与用户的作品完全隔离，工作区里的 `exams/*.json` 不会被任何上游操作读到或改写。
-- **不会暴露到云端**：本工具的任何一个命令都不发网络请求；试卷只落在本机工作区目录。`leak-guard`（pre-commit 强制）会在任何 `exams/`、`artifacts/`、`submissions/`、`.gaokao-workspace.json` 文件被 `git` 跟踪时报红并拒绝提交。
-- **解析顺序**：`GAOKAO_WORKSPACE` 环境变量 → 默认工作区 `<仓库父目录>/Gaokao-like-workspace` → 旧位置 `<仓库>/.workspace`（仅当其中已有 `.gaokao-workspace.json`）。「已初始化」（有 marker）与「有试卷」（`exams/*.json`）是两件事：空工作区同样可以用 `path`、`status`、`refresh`，只是没有可构建的试卷。工作区不得位于仓库目录之内，`init` 会直接拒绝。
+- **不会暴露到云端**：本工具的任何一个命令都不发网络请求；试卷只落在本机 `.workspace/`。`leak-guard`（pre-commit 强制）会在 `.workspace/` 未被 gitignore、或任何 `exams/`、`artifacts/`、`submissions/`、`.gaokao-workspace.json` 被 `git` 跟踪时报红并拒绝提交。
+- **解析顺序**：`GAOKAO_WORKSPACE` 环境变量 → 仓库内 `.workspace` → 旧位置 `<仓库父目录>/Gaokao-like-workspace`（仅当其中已有 `.gaokao-workspace.json`）。「已初始化」（有 marker）与「有试卷」（`exams/*.json`）是两件事：空工作区同样可以用 `path`、`status`、`refresh`，只是没有可构建的试卷。仓库内除 `.workspace` 以外的路径都会被 `init` 拒绝。
 
 ## 跑起来
 
-第一次：不传参数即可建出默认工作区（位置在仓库之外），并带上三份示例试卷：
+第一次：不传参数即可建出仓库内的 `.workspace/`，并带上三份示例试卷：
 
 ```powershell
 cd Gaokao-like
 python scripts/workspace.py init --adopt-samples
-$env:GAOKAO_WORKSPACE = "<workspace>"
 ```
 
-想放别处就加 `--path <dir>`；想从零写卷就去掉 `--adopt-samples`，得到空 `exams/`。建议把 `GAOKAO_WORKSPACE` 写进用户环境变量，之后在任何目录都能用。
+想放到别处就加 `--path <dir>`（必须在仓库之外），再用 `GAOKAO_WORKSPACE` 指过去；想从零写卷就去掉 `--adopt-samples`，得到空 `exams/`。
 
 看一眼当前生效的是哪个工作区：
 
@@ -75,7 +74,7 @@ python scripts/workspace.py leak-guard
 python -m pytest -q tests
 ```
 
-在工作区里（`GAOKAO_WORKSPACE` 已设置）再跑一次同样的三条命令，测试会自动改用工作区里真实存在的试卷；仓库本身没有任何试卷时，试卷相关测试会显式提示先 `init --adopt-samples`。
+在 `.workspace/` 里再跑一次同样的三条命令，测试会自动改用工作区里真实存在的试卷；工作区为空时，试卷相关测试会显式提示先 `init --adopt-samples`。
 
 静态检查强制零注释且仅允许 `README.md` 与 `AGENTS.md`，并跳过私有工作区与 `artifacts/`；测试覆盖题库 schema 校验、三类领域试卷的 golden-pass（100%）与 negative-fail、Part VII 的 Lean 4 防作弊与 CLI 判分、独立 HTML 构建（含恶意题面注入）、工作区解析/初始化/防泄漏。
 
@@ -96,12 +95,13 @@ Gaokao-like/
   tests/          schema、判分、防作弊、构建与工作区隔离测试
   hooks/          pre-commit：提交前强制跑 check.py、leak-guard 与 pytest
   artifacts/      仅供本仓库静态检查产生的临时文件（不进版本库）
+  .workspace/     私有工作区（整个目录被 .gitignore 挡掉）
 ```
 
-工作区目录结构（`<workspace>/`）：
+工作区目录结构（`.workspace/`）：
 
 ```
-exams/        你的试卷 JSON（唯一存放位置，永不进入本仓库）
+exams/        你的试卷 JSON（唯一存放位置，永不进入版本库）
 artifacts/    生成的独立 HTML 试卷与临时沙箱（不进 git）
 submissions/  考生/外部提交的 Part VII 文件（不进 git）
 ```

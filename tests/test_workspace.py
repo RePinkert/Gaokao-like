@@ -14,14 +14,15 @@ if str(ROOT) not in sys.path:
 from src import workspace
 
 
-def test_repository_tree_is_outside_every_workspace():
+def test_exams_never_land_in_a_tracked_repository_path():
     active = workspace.resolve_workspace(False)
     if active is None:
         return
-    if not workspace.in_repository_copy():
-        assert not active.is_relative_to(workspace.PROJECT_ROOT)
+    if workspace.in_repository_copy():
+        assert active.is_relative_to(workspace.PROJECT_ROOT)
         return
-    assert active.is_relative_to(workspace.PROJECT_ROOT)
+    if active.is_relative_to(workspace.PROJECT_ROOT):
+        assert active == workspace.DEFAULT_WORKSPACE
 
 
 def test_fresh_workspace_get_sources_but_no_user_exams():
@@ -107,9 +108,19 @@ def test_marked_but_empty_workspace_is_usable_and_init_refuses():
                 os.environ[workspace.WORKSPACE_ENV] = previous
 
 
-def test_default_workspace_lives_outside_the_repository():
-    assert not workspace.DEFAULT_WORKSPACE.is_relative_to(workspace.PROJECT_ROOT)
-    assert workspace.DEFAULT_WORKSPACE.name.endswith("-workspace")
+def test_default_workspace_is_the_gitignored_dot_directory():
+    assert workspace.DEFAULT_WORKSPACE == workspace.PROJECT_ROOT / ".workspace"
+    if workspace.in_repository_copy():
+        return
+    rules = (workspace.PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert ".workspace/" in rules
+
+
+def test_init_refuses_repository_paths_other_than_the_dot_directory():
+    with pytest.raises(workspace.WorkspaceError):
+        workspace.init_workspace(workspace.PROJECT_ROOT / "nested", adopt=False, branch=False)
+    with pytest.raises(workspace.WorkspaceError):
+        workspace.init_workspace(workspace.PROJECT_ROOT, adopt=False, branch=False)
 
 
 def test_temp_dir_works_without_any_workspace():
@@ -165,6 +176,28 @@ def test_leak_guard_flags_private_material(tmp_path):
     subprocess.run(["git", "rm", "-q", "--cached", "exams/private.json"], cwd=str(repo), capture_output=True, check=False)
     proc = run("leak-guard")
     assert proc.returncode == 0
+
+
+def test_leak_guard_requires_the_workspace_directory_to_be_ignored(tmp_path):
+    holder = tmp_path / "holder"
+    (holder / "scripts").mkdir(parents=True)
+    (holder / "src").mkdir(parents=True)
+    shutil.copy2(workspace.PROJECT_ROOT / "scripts" / "workspace.py", holder / "scripts" / "workspace.py")
+    shutil.copy2(workspace.PROJECT_ROOT / "src" / "workspace.py", holder / "src" / "workspace.py")
+    (holder / "src" / "__init__.py").write_text("", encoding="utf-8")
+    script = holder / "scripts" / "workspace.py"
+    run = lambda *args: subprocess.run(
+        [sys.executable, str(script), *args], capture_output=True, text=True, cwd=str(holder), check=False
+    )
+    subprocess.run(["git", "init", "-q"], cwd=str(holder), capture_output=True, check=False)
+    (holder / ".gitignore").write_text("", encoding="utf-8")
+    (holder / ".workspace").mkdir()
+    proc = run("leak-guard")
+    assert proc.returncode == 1
+    assert ".workspace" in proc.stdout
+    (holder / ".gitignore").write_text(".workspace/\n", encoding="utf-8")
+    proc = run("leak-guard")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_status_reports_every_candidate_and_the_active_root():

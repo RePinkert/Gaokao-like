@@ -11,8 +11,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_ENV = "GAOKAO_WORKSPACE"
 TEST_SCRATCH_ENV = "GAOKAO_TEST_SCRATCH"
-DEFAULT_WORKSPACE = PROJECT_ROOT.parent / (PROJECT_ROOT.name + "-workspace")
-FALLBACK_WORKSPACE = PROJECT_ROOT / ".workspace"
+DEFAULT_WORKSPACE = PROJECT_ROOT / ".workspace"
+LEGACY_WORKSPACE = PROJECT_ROOT.parent / (PROJECT_ROOT.name + "-workspace")
 DEFAULT_SAMPLES = PROJECT_ROOT / "samples"
 MARKER = ".gaokao-workspace.json"
 ISOLATED_DIRS = ("exams", "artifacts", "submissions")
@@ -56,7 +56,7 @@ def in_repository_copy():
 
 def workspace_roots():
     roots = []
-    candidates = [os.environ.get(WORKSPACE_ENV), DEFAULT_WORKSPACE, FALLBACK_WORKSPACE]
+    candidates = [os.environ.get(WORKSPACE_ENV), DEFAULT_WORKSPACE, LEGACY_WORKSPACE]
     if in_repository_copy():
         candidates.append(PROJECT_ROOT)
     for cand in candidates:
@@ -137,7 +137,7 @@ def workspace_status():
 def temp_dir(prefix="run-"):
     if TEST_SCRATCH_ENV in os.environ:
         base = Path(os.environ[TEST_SCRATCH_ENV])
-    elif _is_marked(DEFAULT_WORKSPACE) or _is_marked(FALLBACK_WORKSPACE):
+    elif _is_marked(DEFAULT_WORKSPACE):
         base = artifacts_dir() / ".tmp"
     else:
         base = Path(tempfile.gettempdir()) / "gaokao-like-tmp"
@@ -193,8 +193,12 @@ def _clean_project_branch():
 
 
 def _guard_target(root):
+    if root == DEFAULT_WORKSPACE:
+        return
     if root == PROJECT_ROOT or root.is_relative_to(PROJECT_ROOT):
-        raise WorkspaceError("workspace must live outside the repository tree: " + str(root))
+        raise WorkspaceError(
+            "workspace must be " + str(DEFAULT_WORKSPACE) + " or a directory outside the repository tree: " + str(root)
+        )
 
 
 def root_marker():
